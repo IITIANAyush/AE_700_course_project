@@ -1,0 +1,94 @@
+% compute trim conditions using 'mavsim_chap5_trim.slx'
+% Aircraft weight
+W = MAV.mass * MAV.gravity;
+% Desired load factor
+n = 1.2;
+% Choosing CL between 0.7–1.0
+CL = 0.8;
+
+gamma = 0*pi/180;                           % desired flight path angle (radians)
+alpha = 5*pi/180;
+% initial guess for airspeed to satisfy lift
+Va = sqrt(2 * n * W / (MAV.rho * MAV.S_wing * CL));
+
+% set initial conditions
+phi0 = acos(1/n);
+
+R = Va^2 / (MAV.gravity * tan(phi0));
+psidot = (MAV.gravity / Va) * tan(phi0);
+if R < 0 
+    phi0 = -phi0; 
+end
+
+
+theta0 = alpha + gamma;
+psi0   = 0;
+
+p0 = -psidot * sin(theta0);
+q0 =  psidot * cos(theta0) * sin(phi0);
+r0 =  psidot * cos(theta0) * cos(phi0);
+
+x0 = [0; 0; -200;                                       % pn, pe, pd
+      Va*cos(alpha); 0; Va*sin(alpha);                  % u, v, w
+      phi0; theta0; psi0;                               % phi, theta, psi
+      p0; q0; r0];                                      % p, q, r
+% specify which states to hold equal to the initial conditions
+ix = [3, 5, 7, 10, 11, 12];                         % hold pd, v, phi, p, q, r;
+
+% specify initial inputs 
+u0 = [...
+    0;...                                               % 1 - delta_e
+    0;...                                               % 2 - delta_a
+    0;...                                               % 3 - delta_r
+    0.9;...                                             % 4 - delta_t
+    ];
+% specify which inputs to hold constant
+iu = []; % set all  free
+
+% define constant outputs
+y0 = [...
+    Va;...                                              % 1 - Va
+    alpha;...                                           % 2 - alpha
+    0;...                                               % 3 - beta
+    ];
+% specify which outputs to hold constant
+iy = [1, 3];                                            % hold Va and beta
+
+% define constant derivatives
+dx0 = zeros(12,1);                                      % all zero by default
+dx0(3) = Va*sin(gamma);
+dx0(9) = psidot;
+
+% specify which derivaties to hold constant in trim algorithm
+idx = [3; 4; 5; 6; 7; 8; 9; 10; 11; 12]; % hold pd_dot, u_dot, v_dot, w_dot, phi_dot, theta_dot, psi_dot, p_dot, q_dot, r_dot;
+
+% compute trim conditions
+ops = zeros(1,18);
+ops(14) = 1000000; 
+[x_trim,u_trim,y_trim,dx_trim] = trim('mavsim_trim',x0,u0,y0,ix,iu,iy,dx0,idx,ops);
+
+% check to make sure that the linearization worked (should be small)
+norm(dx_trim(3:end)-dx0(3:end))
+u_trim
+
+% P.u_trim = u_trim;
+% P.x_trim = x_trim;
+
+% set initial conditions to trim conditions
+% initial conditions
+MAV.pn0    = x_trim(1);                                 % initial North position
+MAV.pe0    = x_trim(2);                                 % initial East position
+MAV.pd0    = x_trim(3);                                 % initial Down position (negative altitude)
+MAV.u0     = x_trim(4);                                 % trim velocity along body x-axis
+MAV.v0     = x_trim(5);                                 % trim velocity along body y-axis
+MAV.w0     = x_trim(6);                                 % trim velocity along body z-axis
+MAV.phi0   = x_trim(7);
+MAV.theta0 = x_trim(8);
+MAV.psi0   = x_trim(9);
+MAV.p0     = x_trim(10);                                % trim body frame roll rate
+MAV.q0     = x_trim(11);                                % trim body frame pitch rate
+MAV.r0     = x_trim(12);                                % trim body frame yaw rate  
+        
+Va_trim    = sqrt(MAV.u0^2 + MAV.v0^2 + MAV.w0^2);      % body x-velocity
+theta_trim = MAV.theta0;                                % pitch angle
+x_trim
